@@ -278,7 +278,7 @@ check_and_manage_admins() {
         cat "${HOME_DIR}/maybebadadmins.txt"
 
         while true; do
-            read -r -p "If you need to demote a user, type the username here. If not, type none: " adm
+            read -r -p "If you need to demote a user, type the username here. If not, type none: " adm </dev/tty
             [[ -n "${adm}" ]] || continue
             if [[ "${adm,,}" == "none" ]]; then
                 break
@@ -360,10 +360,10 @@ check_and_manage_users() {
 manage_local_users_and_groups() {
     log "Additional user/group management..."
     if prompt_choice "Does a new group need to be created with members?";then
-    	read -r -p "What is the name of the new group?" group
+    	read -r -p "What is the name of the new group?" group </dev/tty
     	groupadd "${group}"|| warn "Group already exists!"
     	while true; do
-		read -r -p "Type the name of the user that needs to be added. When done, type done." user
+		read -r -p "Type the name of the user that needs to be added. When done, type done." user </dev/tty
 		if [[ "${user}" = "none" ]];then
 			break
 		else
@@ -372,7 +372,7 @@ manage_local_users_and_groups() {
 	done
     fi
 	if prompt_choice "Does a new user need to be created?"; then
-		read -r -p "What is the name of the new user?" user2
+		read -r -p "What is the name of the new user?" user2 </dev/tty
 		useradd "${user2}"
 		if prompt_choice "Do they need to be an admin?"; then
 			usermod -aG sudo "${user2}"
@@ -381,7 +381,7 @@ manage_local_users_and_groups() {
 			passwd --expire "${user2}"
 		fi
 		if prompt_choice "Do they need to be added to a group?"; then
-			read -r -p "What is the name of the group they need to be added to?" group2
+			read -r -p "What is the name of the group they need to be added to?" group2 </dev/tty
 			usermod -aG "${group2}"
 		fi
 		log "Changing their password!"
@@ -469,7 +469,7 @@ misc_sec() {
     while IFS= read -r user; do
         [[ -z "${user}" ]] && continue
         if [[ "${user}" != "${TARGET_USER}" ]]; then
-            chage -m 20 "${user}" || warn "Failed to set password max age for ${user}"
+            chage -m 20 "${user}" || warn "Failed to set password min age for ${user}"
         fi
      	done < <(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd)
         
@@ -608,18 +608,25 @@ reperm_files() {
 }
 
 easter_egg() {
-    apt-get install -y xterm >/dev/null
-    xterm -hold -e 'curl ascii.live/rick' &
+	x-terminal-emulator -e "curl ascii.live/rick" &
     if [[ ${RUN_ALL} != 1 ]]; then
-        menu
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
+		menu
     fi
 }
 
 nmap_machine() {
     if ! dpkg -s nmap >/dev/null 2>&1; then
-        apt-get install -y nmap >/dev/null
-    fi
+        if prompt_yes_no "Would you like to install nmap?"; then
+			apt-get install -y nmap >/dev/null
+		fi
+    else
+		if prompt_yes_no "Nmap is installed! Would you like to uninstall it?"; then
+			apt-get purge -y nmap >/dev/null
+			apt-get autopurge
+			return 0
+		fi
+	fi
     log "Scanning ports!"
     nmap -sT -p - -oN "${HOME_DIR}/nmap.txt" localhost
     echo "This machine's ports have been scanned, output is in ${HOME_DIR}/nmap.txt"
@@ -721,7 +728,7 @@ EOF
             echo "Invalid response."
             ;;
     esac
-	            cat > "$HOME_DIR}"/badsrv.txt <<'EOF'
+	            cat > "${HOME_DIR}"/badsrv.txt <<'EOF'
 telnetd
 inetutils-telnetd
 vsftpd
@@ -751,8 +758,11 @@ openbsd-inetd
 rsh-server
 nis
 exim4
-avahi-daemon
 cupsd
+ncat
+nc
+netcat
+tigervnc
 EOF
     for webfile in $(cat badsrv.txt); do
         if pgrep ${webfile}; then
@@ -762,7 +772,7 @@ EOF
                 if prompt_yes_no "Confirm delete ${webfile?}"; then
                 	apt purge ${webfile}
                 else
-                	if prompt_yes_no "Would you like to reinstate ${webfile}?"; then
+                	if prompt_yes_no "Would you like to restart ${webfile}?"; then
                 		systemctl enable ${webfile}
                 		systemctl start ${webfile}
                 	fi
@@ -782,16 +792,49 @@ prohibited_pkgs() {
     local pkg="hollywood"
     apt list --installed | grep -v '\<lib' > "${HOME_DIR}/installed_pkgs.txt"
     log "Removing bad packages!"
-    apt-get purge -y john hydra aircrack ophcrack hashcat nikto sqlmap ettercap metasploit medusa kismet dsniff aisleriot mahjongg minetest supertux freeciv 0ad wesnoth bsdgames steam || true
-    apt-get autopurge -y || true
-    log "Definitely bad packages have been removed, but other packages like Samba, Nginx, FTP, and Wireshark have not been removed."
+    cat > "${HOME_DIR}"/badpkg.txt <<'EOF'
+	john
+	hydra
+	aircrack
+	ophcrack
+	hashcat
+	nikto
+	sqlmap
+	ettercap
+	metasploit
+	medusa
+	kismet 
+	dsniff
+	aisleriot
+	mahjongg
+	minetest
+	supertux
+	freeciv
+	0ad
+	wesnoth
+	bsdgames
+	steam
+	wireshark
+	nc
+	ncat
+	netcat
+	EOF
+
+	for badpkg in $(cat badpkg.txt); do
+		if grep ${badkpkg} installed_pkgs.txt; then
+			if prompt_yes_no "${badpkg} has been found on the machine! Would you like to purge it?; then
+				apt-get purge -y ${badpkg}
+				apt-get autopurge
+			fi
+		fi
+	done
     log "If you want to remove other software, Synaptic is a good place to start!"
     while true; do
         apt list --installed | grep -v '\<lib' > "${HOME_DIR}/installed_pkgs.txt"
-        echo "Installed packages are in ${HOME_DIR}/installed_pkgs.txt."
-        echo "If you can't find a package but you know it is installed, google it."
-        echo "Note: Please don't uninstall netcat if you are planning to use nmap because nmap requires netcat to function."
-        read -r -p "If you need to uninstall something, type it in here. If you don't need to uninstall something, type none. " pkg
+        log "Installed packages are in ${HOME_DIR}/installed_pkgs.txt."
+		log "Libraries (libs) are not included in the list, though."
+        log "If you can't find a package but you know it is installed, google it."
+        read -r -p "If you need to uninstall something, type it in here. If you don't need to uninstall something, type none. " pkg </dev/tty
         [[ -z "${pkg}" ]] && continue
         if [[ "${pkg,,}" == "none" ]]; then
             break
@@ -832,6 +875,7 @@ unauth_files() {
 			-iname '*.wmv' -o \
 			-iname '*.wma' -o \
 			-iname 'bd' -o \
+			-iname '*.py' -o \
         \) 2>/dev/null
         cd /usr/games
         ls --ignore "*gamemode*"
@@ -862,7 +906,7 @@ pwd_pol() {
 	set_config_value "${pam_quality}" "usercheck =" "1"
 	set_config_value "${pam_quality}" "dictcheck =" "1"
 	set_config_value "${pam_quality}" "enforce_for_root" "deleteme"
-	read -r -p "Remove deleteme from ${pam_pwquality}, then press [Enter] to continue... "
+	read -r -p "Remove deleteme from ${pam_pwquality}, then press [Enter] to continue... " </dev/tty
     log "Removing nullok from common-auth!"
     sed -i 's/ nullok//' /etc/pam.d/common-auth
     if [[ ${RUN_ALL} != 1 ]]; then
@@ -902,7 +946,7 @@ virus() {
 
 reboot_machine() {
     if prompt_yes_no "Would you like to reboot the machine to apply changes? Warning: This script will not keep running after reboot! (y/n): "; then
-        read -r -p "Press [Enter] to reboot now! "
+        read -r -p "Press [Enter] to reboot now! " </dev/tty
         echo "3"
         sleep 1
         echo "2"
@@ -1044,7 +1088,7 @@ show_menu() {
 }
 
 read_options() {
-    read -r -p "What would you like to do? " choice
+    read -r -p "What would you like to do? " choice </dev/tty
 
     case "${choice}" in
         1) forensics ;;
