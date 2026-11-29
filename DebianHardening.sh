@@ -751,6 +751,8 @@ openbsd-inetd
 rsh-server
 nis
 exim4
+avahi-daemon
+cupsd
 EOF
     for webfile in $(cat badsrv.txt); do
         if pgrep ${webfile}; then
@@ -780,9 +782,9 @@ prohibited_pkgs() {
     local pkg="hollywood"
     apt list --installed | grep -v '\<lib' > "${HOME_DIR}/installed_pkgs.txt"
     log "Removing bad packages!"
-    apt-get purge -y wireshark john hydra aircrack ophcrack hashcat nikto sqlmap ettercap metasploit medusa kismet dsniff aisleriot mahjongg minetest supertux freeciv 0ad wesnoth bsdgames steam || true
+    apt-get purge -y john hydra aircrack ophcrack hashcat nikto sqlmap ettercap metasploit medusa kismet dsniff aisleriot mahjongg minetest supertux freeciv 0ad wesnoth bsdgames steam || true
     apt-get autopurge -y || true
-    log "Definitely bad packages have been removed, but other packages like Samba, Nginx, and FTP have not been removed."
+    log "Definitely bad packages have been removed, but other packages like Samba, Nginx, FTP, and Wireshark have not been removed."
     log "If you want to remove other software, Synaptic is a good place to start!"
     while true; do
         apt list --installed | grep -v '\<lib' > "${HOME_DIR}/installed_pkgs.txt"
@@ -822,11 +824,23 @@ unauth_files() {
             -iname '*.php' -o \
             -iname '*.pl' -o \
             -iname '*.elf' -o \
+			-iname '*.aac' -o \
+			-iname '*.flac' -o \
+			-iname '*.mkv' -o \
+			-iname '*.webm' -o \
+			-iname '*.avi' -o \
+			-iname '*.wmv' -o \
+			-iname '*.wma' -o \
+			-iname 'bd' -o \
         \) 2>/dev/null
         cd /usr/games
         ls --ignore "*gamemode*"
     } > "${HOME_DIR}/unauthfiles.txt" || true
-
+	log "Finding commands with SUID  set!"
+	for pkg in $(ls /usr/bin); do
+		find / -name "${pkg}" | dpkg -S >> suid.txt
+	done
+	
     log "Unauthorized files have been added to ${HOME_DIR}/unauthfiles.txt."
     read -r -p "Take a look, delete anything bad, and then press [Enter] to continue..." </dev/tty
     if [[ ${RUN_ALL} != 1 ]]; then
