@@ -502,15 +502,15 @@ misc_sec() {
 	log "Edit lightdm.conf to remove spaces between parameters and statuses before continuing!"
 	read -r -p "Press [Enter] to continue once done... " </dev/tty
 	
-	if cat /etc/sudoers|grep "NOPASSWD";then
+	if grep "NOPASSWD" /etc/sudoers; then
 		log "User with no passsword sudo perms found! Edit with visudo now!"
 		read -r -p "Press [Enter] to continue!" </dev/tty
 	fi
-
+	log "Masking ctrl alt delete!"
  	systemctl mask ctrl-alt-del.target
 	echo '* hard core 0' | sudo tee -a /etc/security/limits.conf
 	log "Looking for tampered packages!"
-	sudo dpkg --verify | grep -v ' c ' >> ${HOME_DIR}/tamp_pkgs.txt &
+	sudo dpkg --verify | grep -v ' c ' >> "${HOME_DIR}"/tamp_pkgs.txt &
 	log "Make sure to check ${HOME_DIR}/tamp_pkgs.txt for anything with a 5, that means it is tampered with!"
 	systemctl --enable --now rsyslog auditd apparmor
     if [[ ${RUN_ALL} != 1 ]]; then
@@ -764,24 +764,25 @@ nc
 netcat
 tigervnc
 EOF
-    for webfile in $(cat badsrv.txt); do
-        if pgrep ${webfile}; then
-            if prompt_yes_no "${webfile} is running on this machine! Would you like to stop, disable, and uninstall it?"; then
-                systemctl stop ${webfile}
-                systemctl disable ${webfile}
-                if prompt_yes_no "Confirm delete ${webfile?}"; then
-                	apt purge ${webfile}
-                else
-                	if prompt_yes_no "Would you like to restart ${webfile}?"; then
-                		systemctl enable ${webfile}
-                		systemctl start ${webfile}
+    while IFS= read -r badsrv; do
+		[[ -z "${user}" ]] && continue
+                if pgrep "${badsrv}"; then
+           		if prompt_yes_no "${badsrv} is running on this machine! Would you like to stop, disable, and uninstall it?"; then
+                		systemctl stop "${badsrv}"
+               			systemctl disable "${badsrv}"
+                		if prompt_yes_no "Confirm delete ${badsrv?}"; then
+                			apt purge "${badsrv}"
+                		else
+                		if prompt_yes_no "Would you like to restart ${badsrv}?"; then
+                			systemctl enable "${badsrv}"
+                			systemctl start "${badsrv}"
+                		fi
                 	fi
-                fi
-            else
-                echo "Make sure to stop ${webfile}for points!"
-            fi
-        fi
-    done
+            	else
+               		echo "Make sure to stop ${badsrv}for points!"
+            	fi
+        	fi
+	done < "${HOME_DIR}/badsrv.txt"
     if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
         menu
@@ -793,46 +794,55 @@ prohibited_pkgs() {
     apt list --installed | grep -v '\<lib' > "${HOME_DIR}/installed_pkgs.txt"
     log "Removing bad packages!"
     cat > "${HOME_DIR}"/badpkg.txt <<'EOF'
-	john
-	hydra
-	aircrack
-	ophcrack
-	hashcat
-	nikto
-	sqlmap
-	ettercap
-	metasploit
-	medusa
-	kismet 
-	dsniff
-	aisleriot
-	mahjongg
-	minetest
-	supertux
-	freeciv
-	0ad
-	wesnoth
-	bsdgames
-	steam
-	wireshark
-	nc
-	ncat
-	netcat
-	EOF
+john
+hydra
+aircrack
+ophcrack
+hashcat
+nikto
+sqlmap
+ettercap
+metasploit
+medusa
+kismet 
+dsniff
+aisleriot
+mahjongg
+minetest
+supertux
+freeciv
+0ad
+wesnoth
+bsdgames
+steam
+wireshark
+nc
+ncat
+netcat
+nmap
+os-prober
+squid
+doona
+xprobe
+aMule
+zenmap
+netcat-traditional
+zangband
+EOF
 
-	for badpkg in $(cat badpkg.txt); do
-		if grep ${badkpkg} installed_pkgs.txt; then
-			if prompt_yes_no "${badpkg} has been found on the machine! Would you like to purge it?; then
-				apt-get purge -y ${badpkg}
+	while IFS= read -r badpkg; do
+		if grep "${badpkg}" installed_pkgs.txt; then
+			if prompt_yes_no "${badpkg} has been found on the machine! Would you like to purge it?"; then
+				apt-get purge -y "${badpkg}"
 				apt-get autopurge
 			fi
 		fi
-	done
+	done < "${HOME_DIR}/badpkg.txt"
     log "If you want to remove other software, Synaptic is a good place to start!"
     while true; do
         apt list --installed | grep -v '\<lib' > "${HOME_DIR}/installed_pkgs.txt"
         log "Installed packages are in ${HOME_DIR}/installed_pkgs.txt."
-		log "Libraries (libs) are not included in the list, though."
+		log "libs are not included in the list, though."
         log "If you can't find a package but you know it is installed, google it."
         read -r -p "If you need to uninstall something, type it in here. If you don't need to uninstall something, type none. " pkg </dev/tty
         [[ -z "${pkg}" ]] && continue
@@ -880,13 +890,12 @@ unauth_files() {
         cd /usr/games
         ls --ignore "*gamemode*"
     } > "${HOME_DIR}/unauthfiles.txt" || true
-	log "Finding commands with SUID  set!"
-	for pkg in $(ls /usr/bin); do
-		find / -name "${pkg}" | dpkg -S >> suid.txt
-	done
-	
     log "Unauthorized files have been added to ${HOME_DIR}/unauthfiles.txt."
     read -r -p "Take a look, delete anything bad, and then press [Enter] to continue..." </dev/tty
+    log "Finding commands with SUID set!"
+	find / -perm -4000 -type f 2>/dev/null | xargs dpkg -S 2>/dev/null | cut -d: -f1 | sort -u > "${HOME_DIR}"/suid.txt
+	log "Some commands, like su, sudo, or passwd should stay. Commands like find, nano or vim need to go."
+	log "Use chmod u-s to remove it!"
     if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
         menu
@@ -896,16 +905,16 @@ unauth_files() {
 pwd_pol() {
     log "Adding a password complexity policy!"
     local pam_pwquality=/etc/security/pwquality.conf
-	set_config_value "${pam_quality}" "minlen =" "12"
-	set_config_value "${pam_quality}" "ucredit =" "-1"
-	set_config_value "${pam_quality}" "lcredit =" "-1"
-	set_config_value "${pam_quality}" "dcredit =" "-1"
-	set_config_value "${pam_quality}" "ocredit =" "-1"
-	set_config_value "${pam_quality}" "difok =" "3"
-	set_config_value "${pam_quality}" "maxrepeat =" "3"
-	set_config_value "${pam_quality}" "usercheck =" "1"
-	set_config_value "${pam_quality}" "dictcheck =" "1"
-	set_config_value "${pam_quality}" "enforce_for_root" "deleteme"
+	set_config_value "${pam_pwquality}" "minlen =" "12"
+	set_config_value "${pam_pwquality}" "ucredit =" "-1"
+	set_config_value "${pam_pwquality}" "lcredit =" "-1"
+	set_config_value "${pam_pwquality}" "dcredit =" "-1"
+	set_config_value "${pam_pwquality}" "ocredit =" "-1"
+	set_config_value "${pam_pwquality}" "difok =" "3"
+	set_config_value "${pam_pwquality}" "maxrepeat =" "3"
+	set_config_value "${pam_pwquality}" "usercheck =" "1"
+	set_config_value "${pam_pwquality}" "dictcheck =" "1"
+	set_config_value "${pam_pwquality}" "enforce_for_root" "deleteme"
 	read -r -p "Remove deleteme from ${pam_pwquality}, then press [Enter] to continue... " </dev/tty
     log "Removing nullok from common-auth!"
     sed -i 's/ nullok//' /etc/pam.d/common-auth
