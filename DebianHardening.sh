@@ -946,7 +946,15 @@ virus() {
         	log "Lynis results have also been saved to lynis.txt, you can check it later."
         	cd "${HOME_DIR}"
 	fi
-
+	if prompt_yes_no "Would you like to run unix-privesc-check, a privilege escalation checker?"; then
+		if prompt_yes_no "Would you like to run it in detailed checking mode?"; then
+			cd CP19-Scripts||true
+			./unix-privesc-check detailed | grep WARNING >> privesc_detailed.txt
+		else
+			./unix-privesc-check standard | grep WARNING >> privesc_standard.txt
+		fi
+	fi
+		
     if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
         menu
