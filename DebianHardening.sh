@@ -4,8 +4,8 @@ IFS=$'\n\t'
 
 readonly SCRIPT_NAME="${0##*/}"
 
-TARGET_USER="${SUDO_USER:-$(logname 2>/dev/null || echo root)}"
-HOME_DIR="/home/${TARGET_USER}"
+local TARGET_USER="${SUDO_USER:-$(logname 2>/dev/null || echo root)}"
+local HOME_DIR="/home/${TARGET_USER}"
 readonly LOG_FILE="${HOME_DIR}/${SCRIPT_NAME%.sh}.log"
 RUN_ALL=0
 
@@ -111,12 +111,18 @@ write_pam_file() {
 }
 
 prerequisites() {
-    echo "----------------------PREREQUISITES-------------------------"
+    if [[ ${doneprereqs} = 1 ]]; then
+		log "You've already done the prerequsites!"
+		read -r -p "Press [Enter] to continue! " </dev/tty
+		return 0
+	fi
+	echo "----------------------PREREQUISITES-------------------------"
     echo "This script will fail if these are not done correctly!!"
     echo "This part is step-by-step, and please press [Enter] after each step is done."
     read -r -p "1. In your home directory, create a text file called admins.txt and place the list of admins from the README in there. DO NOT INCLUDE PASSWORDS! " </dev/tty
     read -r -p "2. Same place: Create a text file called users.txt and place the list of users from the README in there. AGAIN, DO NOT INCLUDE PASSWORDS! " </dev/tty
     read -r -p "If you finished all of those, great! Press [Enter] to continue! " </dev/tty
+	local doneprereqs=1
 }
 
 forensics() {
@@ -158,29 +164,33 @@ EOF
 		log "apt sources updated!"
 		if prompt_yes_no "Would you like to run the updates in the background?"; then
 			log "Proceeding with package updates..."
-			for held in apt-mark showhold; do
+			for held in $(apt-mark showhold); do
 				log "Package ${held} is held, meaning that it won't update."
 				log "Unholding ${held}"
 				apt-mark unhold ${held}||warn "Package ${held} failed to unhold!"
 				log "Unheld ${held}"
 			done
+			log "Starting updates!"
 			apt-get update >/dev/null || warn "Package update returned a non-zero exit code!"
-			apt list --upgradable > "${HOME_DIR}/upgraded_pkgs.txt" 2>/dev/null || true
+			log "Upgradable packages are in ${HOME_DIR}/upgraded_pkgs."
+			apt list --upgradable > "${HOME_DIR}"/upgraded_pkgs 2>/dev/null || true
+			log "Starting package upgrade!"
 			apt-get upgrade -y >/dev/null || warn "Package upgrade returned a non-zero exit code."
 		else
-			log "Proceeding with package updates..."
-       		apt-get update || warn "Package update returned a non-zero exit code."
-        	apt-get upgrade -y || warn "Package upgrade returned a non-zero exit code."
+			log "Starting package updates..."
+       		x-terminal-emulator -e "apt-get update && apt-get upgrade" & || warn "Package update and upgrade failed!"
 		fi
 		
     else
         echo "Update manually as required by the README."
     fi
-    log "Enabling auto update!"
-	local auto_upgrades="/etc/apt/apt.conf.d/20auto-upgrades"
-	touch "${auto_upgrades}"||true
-	set_config_value "${auto_upgrades}" "APT::Periodic::Update-Package-Lists" '"1";'
-	set_config_value "${auto_upgrades}" "APT::Periodic::Unattended-Upgrade" '"1";'
+    if prompt_yes_no "Would you like to enable auto update?"; then
+		log "Enabling auto update!"
+		local auto_upgrades="/etc/apt/apt.conf.d/20auto-upgrades"
+		touch "${auto_upgrades}"||true
+		set_config_value "${auto_upgrades}" "APT::Periodic::Update-Package-Lists" '"1";'
+		set_config_value "${auto_upgrades}" "APT::Periodic::Unattended-Upgrade" '"1";'
+	fi
     if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
         menu
@@ -189,13 +199,13 @@ EOF
 
 install_packages() {
     log "Installing required packages..."
-    DEBIAN_FRONTEND=noninteractive apt-get install -y ufw stacer pwgen libpam-pwquality clamav clamav-daemon rkhunter gedit procps rsyslog auditd apparmor || warn "Packages were not installed successfully!"
-    if prompt_choice "Would you like to install Lynis, a comprehensive security auditing tool for the machine?"; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y ufw stacer git pwgen libpam-pwquality clamav clamav-daemon rkhunter gedit procps rsyslog auditd apparmor lynis fail2ban || warn "Packages were not installed successfully!"
+    if prompt_yes_no "Would you like to install Lynis, a comprehensive security auditing tool for the machine?"; then
 		log "Installing Lynis!"
 		cd /usr/local
-    		git clone https://github.com/CISOfy/lynis >/dev/null||true
-    		if [[ -d lynis ]]; then
-        		cd lynis
+    	git clone https://github.com/CISOfy/lynis >/dev/null||true
+    	if [[ -d lynis ]]; then
+        	cd lynis
 			chmod +x lynis
 		else
 			warn "Lynis not installed successfully!"
@@ -319,9 +329,11 @@ check_and_manage_users() {
         if prompt_yes_no "Would you like to delete the suspect users?"; then
             while IFS= read -r user; do
                 [[ -z "${user}" ]] && continue
-                log "Removing user: ${user}"
-                userdel -rf "${user}" || true
-				echo "If a user's directory was not found, that is okay."
+				if [[ ${user} != "nobody" ]]; then
+                	log "Removing user: ${user}"
+                	userdel -rf "${user}" || true
+					echo "If a user's directory was not found, that is okay."
+				fi
             done < "${HOME_DIR}/maybebadusers.txt"
             echo "If a user was deleted and shouldn't have been, check the log and re-add them!"
         else
@@ -331,7 +343,16 @@ check_and_manage_users() {
         log "No suspect users found, but this doesn't mean they aren't there! Manually check for them after the script is done!"
     fi
 
-    awk -F: '$3 == 0 {print $1}' /etc/passwd | grep -v '^root$' > "${HOME_DIR}/uid0.txt"
+    awk -F: '$3 < 1000 {print "User: " $1, "UID: " $3, "Shell: " $7}' /etc/passwd > "${HOME_DIR}"/hiddenuser.txt
+    if [[ -s "${HOME_DIR}"/hiddenuser.txt ]]; then
+        echo "These users have a UID that is less than 1000, meaning they are hidden!"
+        cat "${HOME_DIR}"/hiddenuser.txt
+        echo "Make sure they are authorized, because the script does not automatically remove hidden users!"
+    else
+		rm "${HOME_DIR}"/hiddenuser.txt
+	fi
+	
+	awk -F: '$3 == 0 {print $1}' /etc/passwd | grep -v '^root$' > "${HOME_DIR}/uid0.txt"
     if [[ -s "${HOME_DIR}/uid0.txt" ]]; then
         log "USER WITH ROOT PERMS FOUND!!! DEMOTE IMMEDIATELY!!!"
         cat "${HOME_DIR}/uid0.txt"
@@ -343,14 +364,10 @@ check_and_manage_users() {
                 groupmod -g 3024 "${BADUSER}" || warn "groupmod failed for ${BADUSER}"
             done < "${HOME_DIR}/uid0.txt"
         fi
-    fi
+    else
+		rm "${HOME_DIR}"/uid0.txt
+	fi
 
-    awk -F: '$3 < 1000 {print "User: " $1, "UID: " $3, "Shell: " $7}' /etc/passwd > "${HOME_DIR}/hiddenuser.txt"
-    if [[ -s "${HOME_DIR}/hiddenuser.txt" ]]; then
-        echo "These users have a UID that is less than 1000, meaning they are hidden!"
-        cat "${HOME_DIR}/hiddenuser.txt"
-        echo "Make sure they are authorized, because the script does not automatically remove hidden users!"
-    fi
     if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
         menu
@@ -363,8 +380,8 @@ manage_local_users_and_groups() {
     	read -r -p "What is the name of the new group?" group </dev/tty
     	groupadd "${group}"|| warn "Group already exists!"
     	while true; do
-		read -r -p "Type the name of the user that needs to be added. When done, type done." user </dev/tty
-		if [[ "${user}" = "none" ]];then
+		read -r -p "Type the name of the user that needs to be added. When done, type done." user3 </dev/tty
+		if [[ "${user3}" = "none" ]];then
 			break
 		else
 			usermod -aG "${group}" "${user}"
@@ -465,7 +482,8 @@ misc_sec() {
         fi
     done < <(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd)
     log "All unhidden users' maximum password age (not yours) was set to 60 days."
-    log "Changing all admins and users' min password age to 20 days!" 
+    
+	log "Changing all admins and users' min password age to 20 days!" 
     while IFS= read -r user; do
         [[ -z "${user}" ]] && continue
         if [[ "${user}" != "${TARGET_USER}" ]]; then
@@ -475,7 +493,8 @@ misc_sec() {
         
 
     log "All unhidden users' minimum password age (not yours) was set to 20 days."
-    log "Changing sysctl parameters!"
+    
+	log "Changing sysctl parameters!"
 
     set_config_value "/etc/sysctl.conf" "net.ipv4.tcp_syncookies=" "1"
     set_config_value "/etc/sysctl.conf" "net.ipv4.conf.all.rp_filter=" "1"
@@ -494,8 +513,9 @@ misc_sec() {
     set_config_value "/etc/sysctl.conf" "fs.suid_dumpable=" "0"
     set_config_value "/etc/sysctl.conf" "fs.protected_hardlinks=" "1"
     set_config_value "/etc/sysctl.conf" "fs.protected_symlinks=" "1"
+	
 	log "Edit sysctl.conf to remove spaces between parameters and statuses before continuing!"
-	read -r -p "Press [Enter] to continue once done... " </dev/tty
+	read -r -p "Press [Enter] to apply changes once done... " </dev/tty
 	sysctl --system >/dev/null || warn "sysctl --system returned a non-zero exit status."
 	
 	set_config_value "/etc/lightdm/lightdm.conf" "allow-guest=" "0"
@@ -506,14 +526,19 @@ misc_sec() {
 		log "User with no passsword sudo perms found! Edit with visudo now!"
 		read -r -p "Press [Enter] to continue!" </dev/tty
 	fi
+	
 	log "Masking ctrl alt delete!"
  	systemctl mask ctrl-alt-del.target
 	echo '* hard core 0' | sudo tee -a /etc/security/limits.conf
+	
 	log "Looking for tampered packages!"
 	sudo dpkg --verify | grep -v ' c ' >> "${HOME_DIR}"/tamp_pkgs.txt &
 	log "Make sure to check ${HOME_DIR}/tamp_pkgs.txt for anything with a 5, that means it is tampered with!"
-	systemctl --enable --now rsyslog auditd apparmor
-    if [[ ${RUN_ALL} != 1 ]]; then
+
+	log "Enabling logging and apparmor!"
+	systemctl enable --now rsyslog auditd apparmor
+    
+	if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
         menu
     fi
@@ -521,7 +546,7 @@ misc_sec() {
 
 configure_ssh() {
     log "Looking for sshd!"
-    if pgrep sshd; then
+    if pgrep -f sshd >/dev/null; then
     	if ! prompt_yes_no "sshd found! Does the README say users need to log in via SSH?"; then
         	if prompt_yes_no "Would you like to stop, disable, and uninstall SSH?"; then
             		systemctl stop sshd|| warn "Failed to stop sshd!"
@@ -555,7 +580,7 @@ configure_ssh() {
     		log "SSH has been secured, reloading SSH now..."
     		systemctl reload ssh || warn "Failed to reload SSH service."
 			log "Looking for unauthorized ssh keys!"
-			sudo find / -name 'authorized_keys*' 2>/dev/null -exec ls -la {} \; -exec cat {} \;
+			sudo find / -name 'authorized_keys*' 2>/dev/null >"${HOME_DIR}"/sshkeys.txt
     	fi
     else
     	log "sshd has not been found running on the machine!"
@@ -579,7 +604,7 @@ sysrq() {
     echo "Disabling sysrq!"
     set_config_value "/etc/sysctl.conf" "kernel.sysrq=" "0"
 	log "Edit sysctl.conf to remove spaces between parameters and statuses before continuing!"
-	read -r -p "Press [Enter] to continue once done... " </dev/tty
+	read -r -p "Press [Enter] to apply the change once done... " </dev/tty
     sysctl --system >/dev/null || warn "sysctl --system returned a non-zero exit status."
     if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
@@ -712,7 +737,7 @@ EOF
             systemctl restart mysql || true
             systemctl restart mariadb || true
             ;;
-        N)
+        n|N|no|No|None|none|NONE)
             log "If a service is listed in the README but is not addressed here, research it manually."
             log "If the computer is running a service not specified in the README, use systemctl stop pkg"
             ;;
@@ -765,8 +790,8 @@ netcat
 tigervnc
 EOF
     while IFS= read -r badsrv; do
-		[[ -z "${user}" ]] && continue
-                if pgrep "${badsrv}"; then
+		[[ -z "${badsrv}" ]] && continue
+                if pgrep -f "${badsrv}" >/dev/null; then
            		if prompt_yes_no "${badsrv} is running on this machine! Would you like to stop, disable, and uninstall it?"; then
                 		systemctl stop "${badsrv}"
                			systemctl disable "${badsrv}"
@@ -779,7 +804,7 @@ EOF
                 		fi
                 	fi
             	else
-               		echo "Make sure to stop ${badsrv}for points!"
+               		echo "Make sure to stop ${badsrv} for points!"
             	fi
         	fi
 	done < "${HOME_DIR}/badsrv.txt"
@@ -863,40 +888,42 @@ EOF
 }
 
 unauth_files() {
-    log "Finding bad files!"
+    log "Finding unauthorized files!"
     {
-        find / -xdev -type f \( \
-            -iname '*.mp3' -o \
-            -iname '*.ogg' -o \
-            -iname '*.wav' -o \
-            -iname '*.tar.*' -o \
-            -iname '*.zip' -o \
-            -iname '*backdoor*' -o \
-            -iname '*.mov' -o \
-            -iname '*.mp4' -o \
-            -iname '*.php' -o \
-            -iname '*.pl' -o \
-            -iname '*.elf' -o \
-			-iname '*.aac' -o \
-			-iname '*.flac' -o \
-			-iname '*.mkv' -o \
-			-iname '*.webm' -o \
-			-iname '*.avi' -o \
-			-iname '*.wmv' -o \
-			-iname '*.wma' -o \
-			-iname 'bd' -o \
-			-iname '*.py' -o \
-        \) 2>/dev/null
+       
+            find / -xdev -type f -iname '*.mp3' 2>/dev/null
+            find / -xdev -type f -iname '*.ogg' 2>/dev/null
+            find / -xdev -type f -iname '*.wav' 2>/dev/null
+			find / -xdev -type f  -iname '*.tar.*' 2>/dev/null
+            find / -xdev -type f -iname '*.zip' 2>/dev/null
+            find / -xdev -type f -iname '*backdoor*' 2>/dev/null
+            find / -xdev -type f -iname '*.mov' 2>/dev/null
+            find / -xdev -type f -iname '*.mp4' 2>/dev/null
+            find / -xdev -type f -iname '*.php' 2>/dev/null
+            find / -xdev -type f -iname '*.pl' 2>/dev/null
+            find / -xdev -type f -iname '*.elf' 2>/dev/null
+			find / -xdev -type f -iname '*.aac' 2>/dev/null
+			find / -xdev -type f -iname '*.flac' 2>/dev/null
+			find / -xdev -type f -iname '*.mkv' 2>/dev/null
+			find / -xdev -type f -iname '*.webm' 2>/dev/null
+			find / -xdev -type f -iname '*.avi' 2>/dev/null
+			find / -xdev -type f -iname '*.wmv' 2>/dev/null
+			find / -xdev -type f -iname '*.wma' 2>/dev/null
+			find / -xdev -type f -iname 'bd' 2>/dev/null
+			find / -xdev -type f -iname '*.py' 2>/dev/null
         cd /usr/games
         ls --ignore "*gamemode*"
     } > "${HOME_DIR}/unauthfiles.txt" || true
     log "Unauthorized files have been added to ${HOME_DIR}/unauthfiles.txt."
     read -r -p "Take a look, delete anything bad, and then press [Enter] to continue..." </dev/tty
-    log "Finding commands with SUID set!"
+    
+	log "Finding commands with SUID set!"
 	find / -perm -4000 -type f 2>/dev/null | xargs dpkg -S 2>/dev/null | cut -d: -f1 | sort -u > "${HOME_DIR}"/suid.txt
+	
 	log "Some commands, like su, sudo, or passwd should stay. Commands like find, nano or vim need to go."
 	log "Use chmod u-s to remove it!"
-    if [[ ${RUN_ALL} != 1 ]]; then
+    
+	if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
         menu
     fi
@@ -904,7 +931,8 @@ unauth_files() {
 
 pwd_pol() {
     log "Adding a password complexity policy!"
-    local pam_pwquality=/etc/security/pwquality.conf
+    
+	local pam_pwquality=/etc/security/pwquality.conf
 	set_config_value "${pam_pwquality}" "minlen =" "12"
 	set_config_value "${pam_pwquality}" "ucredit =" "-1"
 	set_config_value "${pam_pwquality}" "lcredit =" "-1"
@@ -916,7 +944,8 @@ pwd_pol() {
 	set_config_value "${pam_pwquality}" "dictcheck =" "1"
 	set_config_value "${pam_pwquality}" "enforce_for_root" "deleteme"
 	read -r -p "Remove deleteme from ${pam_pwquality}, then press [Enter] to continue... " </dev/tty
-    log "Removing nullok from common-auth!"
+    
+	log "Removing nullok from common-auth!"
     sed -i 's/ nullok//' /etc/pam.d/common-auth
     if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
@@ -998,7 +1027,7 @@ cleanup() {
 	log "Removing files needed or created by the script!"
 	log "Keeping the log, though!"
     rm -f /tmp/ftpconfig.txt /tmp/mysqlconfig.txt /tmp/nginxconfig.txt
-	cd "${HOME_DIR}"
+	cd ${HOME_DIR}
 	rm -f users.txt admins.txt machineusers.txt maybebadusers.txt maybebadadmins.txt machineadmins.txt unauthfiles.txt installed_pkgs.txt forensics.txt source.txt nmap.txt hiddenuser.txt upgraded_pkgs.txt
     log "Removing unneeded software and dependencies installed by the script!"
     apt-get remove -y byobu nmap rkhunter pwgen >/dev/null || true
@@ -1153,7 +1182,7 @@ main() {
 
     log "Installing fastfetch! AGAIN, DO NOT PRESS [Enter]!"
     if ! dpkg -s fastfetch >/dev/null 2>&1; then
-        DEBIAN_FRONTEND=noninteractive apt-get install -y fastfetch ||warn "Fastfetch not installed via apt, using dpkg with a deb file now!"; dpkg -i fastfetch-linux-amd64.deb ||warn "fastfetch not installed via dpkg and a deb file, fastfetch features will not work!"
+        DEBIAN_FRONTEND=noninteractive apt-get install -y fastfetch || warn "Fastfetch not installed via apt, using dpkg with a deb file now!"; dpkg -i fastfetch-linux-amd64.deb || warn "fastfetch failed to installed via dpkg and a deb file, fastfetch features will not work!"
     fi
 
     prerequisites
