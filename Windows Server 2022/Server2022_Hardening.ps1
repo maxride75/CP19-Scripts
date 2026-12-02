@@ -1,34 +1,3 @@
-<#
-.SYNOPSIS
-    Windows Server 2022 Baseline Hardening Script with User and Admin Management
-
-.DESCRIPTION
-    This script implements comprehensive security hardening for Windows Server 2022,
-    including user account management, administrative access control, and security
-    policy enforcement. User and admin lists are read from configuration files in
-    the executing user's home directory unless overridden with parameters.
-
-.PARAMETER UserConfigPath
-    Path to user.txt configuration file (default: $env:USERPROFILE\user.txt)
-
-.PARAMETER AdminConfigPath
-    Path to admin.txt configuration file (default: $env:USERPROFILE\admin.txt)
-
-.EXAMPLE
-    .\Server2022_Hardening.ps1 -Verbose
-
-.NOTES
-    Requires: Windows Server 2022, Administrator privileges
-    Author: Security Team
-    Version: 2.0
-#>
-
-[CmdletBinding()]
-param(
-    [string]$UserConfigPath = "$env:USERPROFILE\user.txt",
-    [string]$AdminConfigPath = "$env:USERPROFILE\admin.txt"
-)
-
 # Requires Administrator privileges
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Error "This script requires Administrator privileges. Please run as Administrator."
@@ -37,206 +6,6 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 
 $ErrorActionPreference = "Stop"
 $VerbosePreference = "Continue"
-
-Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "Windows Server 2022 Baseline Hardening Script" -ForegroundColor Cyan
-Write-Host "========================================" -ForegroundColor Cyan
-Write-Host ""
-Write-Host "Before proceeding, review the approved user/admin lists, update approved software, and remove unauthorized accounts." -ForegroundColor Yellow
-Write-Host "If not using the default paths, pass -UserConfigPath and -AdminConfigPath with the correct files." -ForegroundColor Purple
-Write-Host ""
-
-$ScriptVersion = "2.0"
-$HardeningLog = "$env:USERPROFILE\Harden-WS2022_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
-
-function Write-Log {
-    param(
-        [string]$Message,
-        [string]$Level = "INFO"
-    )
-
-    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-    $logMessage = "[$timestamp] [$Level] $Message"
-    Write-Host $logMessage
-    Add-Content -Path $HardeningLog -Value $logMessage -ErrorAction SilentlyContinue
-}
-
-function Read-ConfigFile {
-    param(
-        [string]$FilePath,
-        [string]$ConfigType = "User"
-    )
-
-    Write-Log "Reading $ConfigType configuration from: $FilePath"
-
-    if (-not (Test-Path $FilePath)) {
-        Write-Log "Configuration file not found: $FilePath" "WARNING"
-        return @()
-    }
-
-    try {
-        $entries = @()
-        $content = Get-Content -Path $FilePath -ErrorAction Stop
-
-        foreach ($line in $content) {
-            $line = $line.Trim()
-
-            if ([string]::IsNullOrWhiteSpace($line) -or $line.StartsWith("#")) {
-                continue
-            }
-
-            $entries += $line
-        }
-
-        Write-Log "Successfully read $($entries.Count) entries from $ConfigType configuration"
-        return $entries
-    }
-    catch {
-        Write-Log "Error reading $ConfigType configuration: $_" "ERROR"
-        return @()
-    }
-}
-
-function New-RandomPassword {
-    param([int]$Length = 16)
-
-    $chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*()_-+=[]{};,.?".ToCharArray()
-    $password = @()
-
-    for ($i = 0; $i -lt $Length; $i++) {
-        $index = Get-Random -Minimum 0 -Maximum $chars.Count
-        $password += $chars[$index]
-    }
-
-    return -join $password
-}
-
-function Set-RandomPasswordForUser {
-    param([string]$Username)
-
-    $newPassword = New-RandomPassword -Length 16
-    $securePassword = ConvertTo-SecureString -String $newPassword -AsPlainText -Force
-
-    try {
-        $user = Get-LocalUser -Name $Username -ErrorAction Stop
-        if ($user) {
-            $null = Set-LocalUser -Name $Username -Password $securePassword -ErrorAction Stop
-            Write-Log "Random password assigned to account: $Username" "SUCCESS"
-            return $newPassword
-        }
-        return $null
-    }
-    catch {
-        Write-Log "Failed to assign random password to $Username: $($_.Exception.Message)" "ERROR"
-        return $null
-    }
-}
-
-function Sync-UserAccounts {
-    param([string[]]$Users)
-
-    Write-Log "Synchronizing user accounts..."
-
-    foreach ($username in $Users) {
-        try {
-            $existingUser = Get-LocalUser -Name $username -ErrorAction SilentlyContinue
-
-            if ($null -eq $existingUser) {
-                Write-Log "Creating user account: $username"
-                $null = New-LocalUser -Name $username -NoPassword -AccountNeverExpires
-                Write-Log "User account created: $username" "SUCCESS"
-            }
-            else {
-                Write-Log "User account already exists: $username"
-            }
-
-            $existingUser = Get-LocalUser -Name $username -ErrorAction SilentlyContinue
-            if ($existingUser -and $existingUser.PasswordRequired -eq $false) {
-                $null = Set-RandomPasswordForUser -Username $username
-            }
-        }
-        catch {
-            Write-Log "Error creating user account $username : $_" "ERROR"
-        }
-    }
-}
-
-function Sync-AdminAccounts {
-    param([string[]]$Admins)
-
-    Write-Log "Synchronizing administrative accounts..."
-
-    foreach ($adminname in $Admins) {
-        try {
-            $existingUser = Get-LocalUser -Name $adminname -ErrorAction SilentlyContinue
-
-            if ($null -eq $existingUser) {
-                Write-Log "Creating admin account: $adminname"
-                $null = New-LocalUser -Name $adminname -NoPassword -AccountNeverExpires
-                Write-Log "Admin account created: $adminname" "SUCCESS"
-            }
-            else {
-                Write-Log "Admin account already exists: $adminname"
-            }
-
-            $adminGroup = Get-LocalGroup -Name "Administrators" -ErrorAction Stop
-            $groupMembers = Get-LocalGroupMember -Group $adminGroup -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
-
-            if ($groupMembers -notcontains "$env:COMPUTERNAME\$adminname") {
-                Write-Log "Adding $adminname to Administrators group..."
-                Add-LocalGroupMember -Group $adminGroup -Member $adminname -ErrorAction SilentlyContinue
-                Write-Log "Successfully added $adminname to Administrators group" "SUCCESS"
-            }
-            else {
-                Write-Log "$adminname is already a member of Administrators group"
-            }
-
-            $existingUser = Get-LocalUser -Name $adminname -ErrorAction SilentlyContinue
-            if ($existingUser -and $existingUser.PasswordRequired -eq $false) {
-                $null = Set-RandomPasswordForUser -Username $adminname
-            }
-        }
-        catch {
-            Write-Log "Error managing admin account $adminname : $_" "ERROR"
-        }
-    }
-}
-
-function Remove-UnauthorizedAccounts {
-    param(
-        [string[]]$AllowedUsers,
-        [string[]]$AllowedAdmins
-    )
-
-    $combinedAllowedUsers = @($AllowedUsers + $AllowedAdmins | Select-Object -Unique)
-    $localUsers = Get-LocalUser -ErrorAction SilentlyContinue
-
-    foreach ($localUser in $localUsers) {
-        try {
-            if ($localUser.Name -match '^(\$|Guest|DefaultAccount|WDAGUtilityAccount)') {
-                continue
-            }
-
-            if ($combinedAllowedUsers -notcontains $localUser.Name) {
-                if ($localUser.Enabled -eq $true) {
-                    Disable-LocalUser -Name $localUser.Name -ErrorAction SilentlyContinue
-                    Write-Log "Unauthorized user account disabled: $($localUser.Name)" "SUCCESS"
-                }
-
-                $adminGroup = [ADSI]"WinNT://./Administrators"
-                $adminGroupMembers = @($adminGroup.psbase.Invoke("Members")) | ForEach-Object { $_.GetType().InvokeMember("Name", 'GetProperty', $null, $_, $null) }
-
-                if ($adminGroupMembers -contains $localUser.Name) {
-                    $adminGroup.Remove("WinNT://./$($localUser.Name)")
-                    Write-Log "Unauthorized user removed from Administrators group: $($localUser.Name)" "SUCCESS"
-                }
-            }
-        }
-        catch {
-            Write-Log "Error processing unauthorized user $($localUser.Name): $_" "WARN"
-        }
-    }
-}
 
 function Set-PasswordPolicy {
     Write-Log "Configuring password policies..."
@@ -566,41 +335,6 @@ function Set-NTLMHardening {
     }
 }
 
-function Search-UnauthorizedFiles {
-    Write-Log "Searching for unauthorized files in user and public directories..."
-
-    $roots = @(
-        "$env:SystemDrive\Users",
-        "$env:SystemDrive\Users\Public"
-    )
-
-    $targetExtensions = @(
-        '.mp3', '.wav', '.flac', '.m4a', '.aac', '.zip', '.rar', '.7z', '.tar', '.gz', '.tgz', '.bz2', '.iso' '.exe' '.ogg'
-    )
-
-    $matches = @()
-
-    foreach ($root in $roots) {
-        if (Test-Path $root) {
-            $files = Get-ChildItem -Path $root -Recurse -File -ErrorAction SilentlyContinue
-            foreach ($file in $files) {
-                if ($targetExtensions -contains $file.Extension.ToLowerInvariant()) {
-                    $matches += $file.FullName
-                }
-            }
-        }
-    }
-
-    if ($matches.Count -gt 0) {
-        foreach ($match in $matches) {
-            Write-Log "Unauthorized file found: $match" "WARN"
-        }
-    }
-    else {
-        Write-Log "No unauthorized music or archive files were found in user/public directories." "SUCCESS"
-    }
-}
-
 function Summary {
     Write-Log "========================================" "INFO"
     Write-Log "Windows Server 2022 hardening completed!" "SUCCESS"
@@ -617,48 +351,9 @@ function Summary {
     Write-Host "Hardening script completed. Review the log file for details." -ForegroundColor Green
 }
 
-function Run-AllModules {
-    param(
-        [string[]]$Users,
-        [string[]]$Admins
-    )
-
-    Write-Log "Starting hardening process..."
-
-    if ($Users.Count -gt 0) { Sync-UserAccounts -Users $Users }
-    if ($Admins.Count -gt 0) { Sync-AdminAccounts -Admins $Admins }
-    Remove-UnauthorizedAccounts -AllowedUsers $Users -AllowedAdmins $Admins
-
-    Set-PasswordPolicy
-    Set-SecurityOptions
-    Defender-AntiMal
-    Firewall
-    UAC
-    LocalSec
-    Audit
-    Updatepol
-    FeatureDisable
-    NetHarden
-    Set-RegistryHardening
-    Set-SMBHardening
-    Set-NTLMHardening
-    Search-UnauthorizedFiles
-
-    Write-Log "Hardening process completed successfully" "SUCCESS"
-    Write-Log "Log file saved to: $HardeningLog" "INFO"
-
-    Write-Host "`n========================================" -ForegroundColor Green
-    Write-Host "Windows Server 2022 Hardening Complete" -ForegroundColor Green
-    Write-Host "========================================" -ForegroundColor Green
-    Write-Host "Log file: $HardeningLog" -ForegroundColor Cyan
-    Write-Host "Users configured: $($Users.Count)" -ForegroundColor Cyan
-    Write-Host "Admins configured: $($Admins.Count)" -ForegroundColor Cyan
-    Write-Host ""
-}
 
 function Show-ModuleMenu {
     $modules = @(
-        @{ Name = "User and Admin Management"; Action = { param($u,$a) Sync-UserAccounts -Users $u; Sync-AdminAccounts -Admins $a; Remove-UnauthorizedAccounts -AllowedUsers $u -AllowedAdmins $a } },
         @{ Name = "Password and Local Security Policy"; Action = { Set-PasswordPolicy; LocalSec } },
         @{ Name = "Windows Defender"; Action = { Defender-AntiMal } },
         @{ Name = "Windows Firewall"; Action = { Firewall } },
@@ -670,7 +365,6 @@ function Show-ModuleMenu {
         @{ Name = "SMB Hardening"; Action = { Set-SMBHardening } },
         @{ Name = "NTLM Hardening"; Action = { Set-NTLMHardening } },
         @{ Name = "Network Hardening"; Action = { NetHarden } },
-        @{ Name = "Unauthorized File Search"; Action = { Search-UnauthorizedFiles } },
         @{ Name = "Summary"; Action = { Summary } },
         @{ Name = "Run All Hardening Modules"; Action = { param($u,$a) Run-AllModules -Users $u -Admins $a } }
     )
@@ -730,13 +424,6 @@ function Show-ModuleMenu {
 try {
     Write-Log "Script version: $ScriptVersion"
     Write-Log "Configuration files: User=$UserConfigPath, Admin=$AdminConfigPath"
-
-    $UserList = Read-ConfigFile -FilePath $UserConfigPath -ConfigType "User"
-    $AdminList = Read-ConfigFile -FilePath $AdminConfigPath -ConfigType "Admin"
-
-    if ($UserList.Count -eq 0 -and $AdminList.Count -eq 0) {
-        Write-Log "No user or admin entries were found in the configuration files. Review the files and rerun the script." "WARNING"
-    }
 
     Show-ModuleMenu
 }
