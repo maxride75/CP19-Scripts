@@ -4,10 +4,20 @@ IFS=$'\n\t'
 
 readonly SCRIPT_NAME="${0##*/}"
 
-local TARGET_USER="${SUDO_USER:-$(logname 2>/dev/null || echo root)}"
-local HOME_DIR="/home/${TARGET_USER}"
-readonly LOG_FILE="${HOME_DIR}/${SCRIPT_NAME%.sh}.log"
+TARGET_USER="${SUDO_USER:-$(logname 2>/dev/null || echo root)}"
+readonly TARGET_USER
+
+if [[ "${TARGET_USER}" == "root" ]]; then
+    HOME_DIR="/root"
+else
+    HOME_DIR="/home/${TARGET_USER}"
+fi
+readonly HOME_DIR
+
+LOG_FILE="${HOME_DIR}/${SCRIPT_NAME%.sh}.log"
+readonly LOG_FILE
 RUN_ALL=0
+doneprereqs=0
 
 log() {
     printf '%s %s\n' "$(date '+%D %T')" "$*" | tee -a "${LOG_FILE}" >&2
@@ -111,7 +121,7 @@ write_pam_file() {
 }
 
 prerequisites() {
-    if [[ ${doneprereqs} = 1 ]]; then
+    if [[ ${doneprereqs} == 1 ]]; then
 		log "You've already done the prerequsites!"
 		read -r -p "Press [Enter] to continue! " </dev/tty
 		return 0
@@ -156,7 +166,7 @@ EOF
 
 update() {
     if prompt_yes_no "Would you like to update the machine?"; then
-		cat > /etc/apt/sources.list << 'EOF'
+		cat >> /etc/apt/sources.list << 'EOF'
 deb http://deb.debian.org/debian bookworm main contrib non-free non-free-firmware
 deb http://deb.debian.org/debian bookworm-updates main contrib non-free non-free-firmware
 deb http://security.debian.org/debian-security bookworm-security main contrib non-free non-free-firmware
@@ -347,7 +357,12 @@ check_and_manage_users() {
     if [[ -s "${HOME_DIR}"/hiddenuser.txt ]]; then
         echo "These users have a UID that is less than 1000, meaning they are hidden!"
         cat "${HOME_DIR}"/hiddenuser.txt
-        echo "Make sure they are authorized, because the script does not automatically remove hidden users!"
+        if prompt_yes_no "Would you like to delete them? (y/n): "; then
+            while IFS= read -r hiddenuser; do
+                [[ -z "${hiddenuser}" ]] && continue
+                userdel -rf ${hiddenuser} || true
+            done < "${HOME_DIR}"/hiddenuser.txt
+		fi
     else
 		rm "${HOME_DIR}"/hiddenuser.txt
 	fi
@@ -356,12 +371,10 @@ check_and_manage_users() {
     if [[ -s "${HOME_DIR}/uid0.txt" ]]; then
         log "USER WITH ROOT PERMS FOUND!!! DEMOTE IMMEDIATELY!!!"
         cat "${HOME_DIR}/uid0.txt"
-        if prompt_yes_no "Would you like to change their UID (y/n): "; then
+        if prompt_yes_no "Would you like to delete them? (y/n): "; then
             while IFS= read -r BADUSER; do
                 [[ -z "${BADUSER}" ]] && continue
-                killall -u "${BADUSER}" || true
-                usermod -u 3024 "${BADUSER}" || warn "usermod failed for ${BADUSER}"
-                groupmod -g 3024 "${BADUSER}" || warn "groupmod failed for ${BADUSER}"
+                userdel -rf ${BADUSER}
             done < "${HOME_DIR}/uid0.txt"
         fi
     else
@@ -376,7 +389,7 @@ check_and_manage_users() {
 
 manage_local_users_and_groups() {
     log "Additional user/group management..."
-    if prompt_choice "Does a new group need to be created with members?";then
+    if prompt_yes_no "Does a new group need to be created with members?";then
     	read -r -p "What is the name of the new group?" group </dev/tty
     	groupadd "${group}"|| warn "Group already exists!"
     	while true; do
@@ -388,21 +401,23 @@ manage_local_users_and_groups() {
 		fi
 	done
     fi
-	if prompt_choice "Does a new user need to be created?"; then
+	if prompt_yes_no "Does a new user need to be created?"; then
 		read -r -p "What is the name of the new user?" user2 </dev/tty
 		useradd "${user2}"
-		if prompt_choice "Do they need to be an admin?"; then
+		if prompt_yes_no "Do they need to be an admin?"; then
 			usermod -aG sudo "${user2}"
 		fi
-		if prompt_choice "Should their password expire?"; then
+		if prompt_yes_no "Should their password expire?"; then
 			passwd --expire "${user2}"
 		fi
-		if prompt_choice "Do they need to be added to a group?"; then
+		if prompt_yes_no "Do they need to be added to a group?"; then
 			read -r -p "What is the name of the group they need to be added to?" group2 </dev/tty
 			usermod -aG "${group2}"
 		fi
 		log "Changing their password!"
-		echo "${user2}:$(pwgen -sy 20 1)" | chpasswd
+		echo "${user2}:$(pwgen -sy 20 1)" > ${HOME_DIR}/newuserpwd.txt
+		cat ${HOME_DIR}/newuserpwd.txt | chpasswd
+		log "Password saved to ${HOME_DIR}/newuserpwd.txt!"
 	fi
 	
 
@@ -425,9 +440,11 @@ adminpwd() {
     while IFS= read -r user; do
         [[ -z "${user}" ]] && continue
         if [[ "${user}" != "${TARGET_USER}" ]]; then
-            echo "${user}:$(pwgen -sy 20 1)" | chpasswd
+        	echo "${user}:$(pwgen -sy 20 1)" >> ${HOME_DIR}/adminpwd.txt
         fi
     done < "${HOME_DIR}/admins.txt"
+	cat ${HOME_DIR}/adminpwd.txt | chpasswd
+	log "Passwords saved to ${HOME_DIR}/adminpwd.txt!"
     if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
         menu
@@ -447,10 +464,12 @@ userpwd() {
     while IFS= read -r user; do
         [[ -z "${user}" ]] && continue
         if [[ "${user}" != "${TARGET_USER}" ]]; then
-            echo "${user}:$(pwgen -sy 20 1)" | chpasswd
+            echo "${user}:$(pwgen -sy 20 1)" > ${HOME_DIR}/userpwd.txt
         fi
     done < "${HOME_DIR}/users.txt"
-    if [[ ${RUN_ALL} != 1 ]]; then
+	cat ${HOME_DIR}/userpwd.txt | chpasswd
+    log "Password saved to ${HOME_DIR}/newuserpwd.txt!"
+	if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
         menu
     fi
@@ -526,6 +545,10 @@ misc_sec() {
 		log "User with no passsword sudo perms found! Edit with visudo now!"
 		read -r -p "Press [Enter] to continue!" </dev/tty
 	fi
+	if grep -r "NOPASSWD" /etc/sudoers.d; then
+		log "User with no passsword sudo perms found! Edit with visudo now!"
+		read -r -p "Press [Enter] to continue!" </dev/tty
+	fi
 	
 	log "Masking ctrl alt delete!"
  	systemctl mask ctrl-alt-del.target
@@ -546,11 +569,11 @@ misc_sec() {
 
 configure_ssh() {
     log "Looking for sshd!"
-    if pgrep -f sshd >/dev/null; then
+    if pgrep -f ssh >/dev/null; then
     	if ! prompt_yes_no "sshd found! Does the README say users need to log in via SSH?"; then
         	if prompt_yes_no "Would you like to stop, disable, and uninstall SSH?"; then
-            		systemctl stop sshd|| warn "Failed to stop sshd!"
-            		systemctl disable sshd || warn "Failed to stop sshd!"
+            		systemctl stop ssh|| warn "Failed to stop sshd!"
+            		systemctl disable ssh || warn "Failed to stop sshd!"
             		apt-get purge -y openssh-server || warn "Failed to purge openssh-server"
             		return 0
         	else
@@ -633,7 +656,7 @@ reperm_files() {
 }
 
 easter_egg() {
-	x-terminal-emulator -e "curl ascii.live/rick" &
+	x-terminal-emulator -e "fastftech --structure logo --logo android" &
     if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
 		menu
@@ -791,22 +814,20 @@ tigervnc
 EOF
     while IFS= read -r badsrv; do
 		[[ -z "${badsrv}" ]] && continue
-                if pgrep -f "${badsrv}" >/dev/null; then
-           		if prompt_yes_no "${badsrv} is running on this machine! Would you like to stop, disable, and uninstall it?"; then
-                		systemctl stop "${badsrv}"
-               			systemctl disable "${badsrv}"
-                		if prompt_yes_no "Confirm delete ${badsrv?}"; then
-                			apt purge "${badsrv}"
-                		else
-                		if prompt_yes_no "Would you like to restart ${badsrv}?"; then
-                			systemctl enable "${badsrv}"
-                			systemctl start "${badsrv}"
-                		fi
+        if pgrep -f "${badsrv}" >/dev/null; then
+           	if prompt_yes_no "${badsrv} is running on this machine! Would you like to stop, disable, and uninstall it?"; then
+                	systemctl stop "${badsrv}"
+               		systemctl disable "${badsrv}"
+                	if prompt_yes_no "Confirm delete ${badsrv}?"; then
+                		apt purge ${badsrv}
+                	elif prompt_yes_no "Would you like to reinstate ${badsrv}?"; then
+                		systemctl enable "${badsrv}"
+                		systemctl start "${badsrv}"
                 	fi
-            	else
-               		echo "Make sure to stop ${badsrv} for points!"
-            	fi
-        	fi
+			fi
+		else
+			echo "Make sure to stop ${badsrv} for points!"
+		fi
 	done < "${HOME_DIR}/badsrv.txt"
     if [[ ${RUN_ALL} != 1 ]]; then
         read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
@@ -856,7 +877,7 @@ zangband
 EOF
 
 	while IFS= read -r badpkg; do
-		if grep "${badpkg}" installed_pkgs.txt; then
+		if grep "${badpkg}" ${HOMEDIR}/installed_pkgs.txt; then
 			if prompt_yes_no "${badpkg} has been found on the machine! Would you like to purge it?"; then
 				apt-get purge -y "${badpkg}"
 				apt-get autopurge
