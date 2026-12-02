@@ -131,7 +131,7 @@ prerequisites() {
     read -r -p "1. In your home directory, create a text file called admins.txt and place the list of admins from the README in there. DO NOT INCLUDE PASSWORDS! " </dev/tty
     read -r -p "2. Same place: Create a text file called users.txt and place the list of users from the README in there. AGAIN, DO NOT INCLUDE PASSWORDS! " </dev/tty
     read -r -p "If you finished all of those, great! Press [Enter] to continue! " </dev/tty
-	local doneprereqs=1
+	doneprereqs=1
 }
 
 forensics() {
@@ -426,7 +426,7 @@ userpwd() {
         fi
     done < "${HOME_DIR}/users.txt"
 	cat ${HOME_DIR}/userpwd.txt | chpasswd
-    log "Password saved to ${HOME_DIR}/newuserpwd.txt!"
+    log "Password saved to ${HOME_DIR}/userpwd.txt!"
 }
 
 configure_login_defs() {
@@ -609,7 +609,7 @@ nmap_machine() {
 
 configure_web_services() {
     local choice
-    choice=$(prompt_choice "Is the computer running a web or fileshare service that has been specified in the README? (nginX/Apache/Ftp/Mysql/Php/N): " "X A F M N P")
+    choice=$(prompt_choice "Is the computer running a web or fileshare service that has been specified in the README? (nginX/Apache/Ftp/Mysql/Php/N): " "X A F M n|N|no|No|None|none|NONE P")
 
     case "${choice}" in
         X)
@@ -829,7 +829,7 @@ unauth_files() {
             find / -xdev -type f -iname '*.mp3' 2>/dev/null
             find / -xdev -type f -iname '*.ogg' 2>/dev/null
             find / -xdev -type f -iname '*.wav' 2>/dev/null
-			find / -xdev -type f  -iname '*.tar.*' 2>/dev/null
+	find / -xdev -type f  -iname '*.tar.*' 2>/dev/null
             find / -xdev -type f -iname '*.zip' 2>/dev/null
             find / -xdev -type f -iname '*backdoor*' 2>/dev/null
             find / -xdev -type f -iname '*.mov' 2>/dev/null
@@ -837,7 +837,7 @@ unauth_files() {
             find / -xdev -type f -iname '*.php' 2>/dev/null
             find / -xdev -type f -iname '*.pl' 2>/dev/null
             find / -xdev -type f -iname '*.elf' 2>/dev/null
-			find / -xdev -type f -iname '*.aac' 2>/dev/null
+	find / -xdev -type f -iname '*.aac' 2>/dev/null
 			find / -xdev -type f -iname '*.flac' 2>/dev/null
 			find / -xdev -type f -iname '*.mkv' 2>/dev/null
 			find / -xdev -type f -iname '*.webm' 2>/dev/null
