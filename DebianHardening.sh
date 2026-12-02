@@ -16,7 +16,6 @@ readonly HOME_DIR
 
 LOG_FILE="${HOME_DIR}/${SCRIPT_NAME%.sh}.log"
 readonly LOG_FILE
-RUN_ALL=0
 doneprereqs=0
 
 log() {
@@ -158,10 +157,6 @@ and if you don't get points, try the other IP from the pcap file.
 Take a look at it if you need help!
 EOF
     fi
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 update() {
@@ -201,10 +196,6 @@ EOF
 		set_config_value "${auto_upgrades}" "APT::Periodic::Update-Package-Lists" '"1";'
 		set_config_value "${auto_upgrades}" "APT::Periodic::Unattended-Upgrade" '"1";'
 	fi
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 install_packages() {
@@ -221,10 +212,6 @@ install_packages() {
 			warn "Lynis not installed successfully!"
 		fi
 	fi
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 configure_firewall() {
@@ -237,10 +224,6 @@ configure_firewall() {
         log "Firewall has been enab6led!"
     else
         warn "Please install ufw before configuring the firewall!"
-    fi
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
     fi
 }
 
@@ -272,10 +255,6 @@ required pam_faillock.so authsucc"
 
     log "PAM modules have been created. Please enable them with pam-auth-update."
     read -r -p "Press [Enter] to continue once pam-auth-update is done..." </dev/tty
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 check_and_manage_admins() {
@@ -309,11 +288,6 @@ check_and_manage_admins() {
         done
     else
         log "No suspect admins found, but this doesn't mean they aren't there! Manually check for them!"
-    fi
-
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
     fi
 }
 
@@ -381,10 +355,6 @@ check_and_manage_users() {
 		rm "${HOME_DIR}"/uid0.txt
 	fi
 
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 manage_local_users_and_groups() {
@@ -393,13 +363,10 @@ manage_local_users_and_groups() {
     	read -r -p "What is the name of the new group?" group </dev/tty
     	groupadd "${group}"|| warn "Group already exists!"
     	while true; do
-		read -r -p "Type the name of the user that needs to be added. When done, type done." user3 </dev/tty
-		if [[ "${user3}" = "none" ]];then
-			break
-		else
-			usermod -aG "${group}" "${user}"
-		fi
-	done
+        	read -r -p "User to add (or 'done'): " user
+        	[[ "${user}" == "done" ]] && break
+        	usermod -aG "${group}" "${user}"
+    	done
     fi
 	if prompt_yes_no "Does a new user need to be created?"; then
 		read -r -p "What is the name of the new user?" user2 </dev/tty
@@ -420,11 +387,6 @@ manage_local_users_and_groups() {
 		log "Password saved to ${HOME_DIR}/newuserpwd.txt!"
 	fi
 	
-
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 adminpwd() {
@@ -445,10 +407,6 @@ adminpwd() {
     done < "${HOME_DIR}/admins.txt"
 	cat ${HOME_DIR}/adminpwd.txt | chpasswd
 	log "Passwords saved to ${HOME_DIR}/adminpwd.txt!"
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 userpwd() {
@@ -469,10 +427,6 @@ userpwd() {
     done < "${HOME_DIR}/users.txt"
 	cat ${HOME_DIR}/userpwd.txt | chpasswd
     log "Password saved to ${HOME_DIR}/newuserpwd.txt!"
-	if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 configure_login_defs() {
@@ -483,10 +437,6 @@ configure_login_defs() {
     set_config_value "${config_doc}" "PASS_MIN_DAYS" "20"
     set_config_value "${config_doc}" "PASS_WARN_AGE" "7"
     log "/etc/login.defs updated successfully."
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 misc_sec() {
@@ -552,19 +502,15 @@ misc_sec() {
 	
 	log "Masking ctrl alt delete!"
  	systemctl mask ctrl-alt-del.target
-	echo '* hard core 0' | sudo tee -a /etc/security/limits.conf
+	echo '* hard core 0' | tee -a /etc/security/limits.conf
 	
 	log "Looking for tampered packages!"
-	sudo dpkg --verify | grep -v ' c ' >> "${HOME_DIR}"/tamp_pkgs.txt &
+	dpkg --verify | grep -v ' c ' >> "${HOME_DIR}"/tamp_pkgs.txt &
 	log "Make sure to check ${HOME_DIR}/tamp_pkgs.txt for anything with a 5, that means it is tampered with!"
 
 	log "Enabling logging and apparmor!"
 	systemctl enable --now rsyslog auditd apparmor
     
-	if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 configure_ssh() {
@@ -603,24 +549,16 @@ configure_ssh() {
     		log "SSH has been secured, reloading SSH now..."
     		systemctl reload ssh || warn "Failed to reload SSH service."
 			log "Looking for unauthorized ssh keys!"
-			sudo find / -name 'authorized_keys*' 2>/dev/null >"${HOME_DIR}"/sshkeys.txt
+			find / -name 'authorized_keys*' 2>/dev/null >"${HOME_DIR}"/sshkeys.txt
     	fi
     else
     	log "sshd has not been found running on the machine!"
-    fi
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
     fi
 }
 
 root_lock() {
     log "Locking the root account!"
     passwd -l root || warn "Failed to lock root account."
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 sysrq() {
@@ -629,10 +567,6 @@ sysrq() {
 	log "Edit sysctl.conf to remove spaces between parameters and statuses before continuing!"
 	read -r -p "Press [Enter] to apply the change once done... " </dev/tty
     sysctl --system >/dev/null || warn "sysctl --system returned a non-zero exit status."
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 reperm_files() {
@@ -649,18 +583,10 @@ reperm_files() {
     [[ -e ssh/sshd_config ]] && chmod 600 ssh/sshd_config
     [[ -e passwd ]] && chmod 644 passwd
     cd "${HOME_DIR}" || true
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 easter_egg() {
 	x-terminal-emulator -e "fastftech --structure logo --logo android" &
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-		menu
-    fi
 }
 
 nmap_machine() {
@@ -676,13 +602,9 @@ nmap_machine() {
 		fi
 	fi
     log "Scanning ports!"
-    nmap -sT -p - -oN "${HOME_DIR}/nmap.txt" localhost
+    nmap -sT -p- -T5  -oN "${HOME_DIR}/nmap.txt" localhost
     echo "This machine's ports have been scanned, output is in ${HOME_DIR}/nmap.txt"
     echo "Take a look; more information can be found at speedguide.net or via ss -tlnp."
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 configure_web_services() {
@@ -819,7 +741,7 @@ EOF
                 	systemctl stop "${badsrv}"
                		systemctl disable "${badsrv}"
                 	if prompt_yes_no "Confirm delete ${badsrv}?"; then
-                		apt purge ${badsrv}
+                		apt-get purge ${badsrv}
                 	elif prompt_yes_no "Would you like to reinstate ${badsrv}?"; then
                 		systemctl enable "${badsrv}"
                 		systemctl start "${badsrv}"
@@ -829,10 +751,6 @@ EOF
 			echo "Make sure to stop ${badsrv} for points!"
 		fi
 	done < "${HOME_DIR}/badsrv.txt"
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 prohibited_pkgs() {
@@ -902,10 +820,6 @@ EOF
         apt-get autoremove -y || true
     fi
     apt-get autoclean -y || true
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 unauth_files() {
@@ -943,11 +857,6 @@ unauth_files() {
 	
 	log "Some commands, like su, sudo, or passwd should stay. Commands like find, nano or vim need to go."
 	log "Use chmod u-s to remove it!"
-    
-	if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 pwd_pol() {
@@ -968,10 +877,6 @@ pwd_pol() {
     
 	log "Removing nullok from common-auth!"
     sed -i 's/ nullok//' /etc/pam.d/common-auth
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 virus() {
@@ -1005,10 +910,6 @@ virus() {
 		fi
 	fi
 		
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 reboot_machine() {
@@ -1023,10 +924,6 @@ reboot_machine() {
     else
         echo "Not rebooting the machine, make sure to do it at some point if you haven't already."
     fi
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 final_checks() {
@@ -1037,10 +934,6 @@ final_checks() {
     log "Check autorun applications for anything that runs on boot; some may also be in /etc/init.d"
     log "Check the README to see if there are any other requirements to do for points!"
     echo "Make sure to check the log in ${LOG_FILE} to see if there were any errors!"
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 cleanup() {
@@ -1054,14 +947,9 @@ cleanup() {
     apt-get remove -y byobu nmap rkhunter pwgen >/dev/null || true
     apt-get autoremove -y >/dev/null || true
     apt-get autoclean -y || true
-    if [[ ${RUN_ALL} != 1 ]]; then
-        read -r -p "Returning to the menu! Press [Enter] to continue... " </dev/tty
-        menu
-    fi
 }
 
 kitchen_sink() {
-    RUN_ALL=1
     forensics
     read -r -p "Next up is updating the computer! Press [Enter] to continue... " </dev/tty
     update
@@ -1154,48 +1042,63 @@ show_menu() {
     echo "27) Secret Easter Egg                           28) Exit"
 }
 
+MENU_EXIT=0
+
 read_options() {
-    read -r -p "What would you like to do? " choice </dev/tty
+    local choice
+    local action
+
+    if ! read -r -p "What would you like to do? " choice </dev/tty; then
+        MENU_EXIT=1
+        return 0
+    fi
 
     case "${choice}" in
-        1) forensics ;;
-        2) update ;;
-        3) install_packages ;;
-        4) root_lock ;;
-        5) configure_firewall ;;
-        6) check_and_manage_admins ;;
-        7) check_and_manage_users ;;
-        8) manage_local_users_and_groups ;;
-        9) adminpwd ;;
-        10) userpwd ;;
-        11) configure_pam ;;
-        12) pwd_pol ;;
-        13) configure_login_defs ;;
-        14) configure_ssh ;;
-        15) configure_web_services ;;
-        16) sysrq ;;
-        17) reperm_files ;;
-        18) nmap_machine ;;
-        19) unauth_files ;;
-        20) prohibited_pkgs ;;
-        21) misc_sec ;;
-        22) virus ;;
-        23) cleanup ;;
-        24) final_checks ;;
-        25) reboot_machine ;;
-        26) kitchen_sink ;;
-        27) easter_egg ;;
-        28) exit_script ;;
-        *) echo "Invalid option." ;;
+        1)  action=forensics ;;
+        2)  action=update ;;
+        3)  action=install_packages ;;
+        4)  action=root_lock ;;
+        5)  action=configure_firewall ;;
+        6)  action=check_and_manage_admins ;;
+        7)  action=check_and_manage_users ;;
+        8)  action=manage_local_users_and_groups ;;
+        9)  action=adminpwd ;;
+        10) action=userpwd ;;
+        11) action=configure_pam ;;
+        12) action=pwd_pol ;;
+        13) action=configure_login_defs ;;
+        14) action=configure_ssh ;;
+        15) action=configure_web_services ;;
+        16) action=sysrq ;;
+        17) action=reperm_files ;;
+        18) action=nmap_machine ;;
+        19) action=unauth_files ;;
+        20) action=prohibited_pkgs ;;
+        21) action=misc_sec ;;
+        22) action=virus ;;
+        23) action=cleanup ;;
+        24) action=final_checks ;;
+        25) action=reboot_machine ;;
+        26) action=kitchen_sink ;;
+        27) action=easter_egg ;;
+        28) exit_script; return 0 ;;
+        *)  echo "Invalid option."; return 0 ;;
     esac
+
+    "${action}"
 }
 
 menu() {
-    clear
-    show_menu
-    read_options
-}
+    while (( MENU_EXIT == 0 )); do
+        clear || true
+        show_menu
+        read_options
 
+        (( MENU_EXIT == 1 )) && break
+
+        read -r -p "Press [Enter] to return to the menu..." </dev/tty || break
+    done
+}
 main() {
     require_root
     log "Checking for internet! DO NOT PRESS [Enter]!"
