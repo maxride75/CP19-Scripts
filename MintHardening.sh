@@ -6,13 +6,15 @@ readonly SCRIPT_NAME="${0##*/}"
 
 TARGET_USER="${SUDO_USER:-$(logname 2>/dev/null || echo root)}"
 readonly TARGET_USER
+name=""
 
 if [[ "${TARGET_USER}" == "root" ]]; then
     HOME_DIR="/root"
 else
     HOME_DIR="/home/${TARGET_USER}"
 fi
-readonly HOME_DIR
+
+doneprereqs=0
 
 log() {
     printf '%s %s\n' "$(date '+%D %T')" "$*" | tee -a "${LOG_FILE}" >&2
@@ -1107,5 +1109,23 @@ main() {
 
     menu
 }
-
+if [[ -z "${name}" ]]; then
+	read -r -p "What is the username that you are logged in as? Defaults to $TARGET_USER " name
+	if [[ -z "${name}" ]]; then
+		name=$TARGET_USER
+		HOME_DIR="/home/${name}"
+		readonly HOME_DIR
+		LOG_FILE="${HOME_DIR}/${SCRIPT_NAME%.sh}.log"
+		readonly LOG_FILE
+	
+	else
+		TARGET_USER=${name}
+		HOME_DIR="/home/${name}"
+		readonly HOME_DIR
+		LOG_FILE="${HOME_DIR}/${SCRIPT_NAME%.sh}.log"
+		readonly LOG_FILE
+	fi
+else
+	log "You are ${name}!"
+fi
 main "$@"
