@@ -160,24 +160,19 @@ EOF
 
 update() {
     if prompt_yes_no "Would you like to update the machine?"; then
-		if prompt_yes_no "Would you like to run the updates in the background?"; then
-			log "Proceeding with package updates..."
-			for held in $(apt-mark showhold); do
-				log "Package ${held} is held, meaning that it won't update."
-				log "Unholding ${held}"
-				apt-mark unhold ${held}||warn "Package ${held} failed to unhold!"
-				log "Unheld ${held}"
-			done
-			log "Starting updates!"
-			apt-get update >/dev/null || warn "Package update returned a non-zero exit code!"
-			log "Upgradable packages are in ${HOME_DIR}/upgraded_pkgs."
-			apt list --upgradable > "${HOME_DIR}"/upgraded_pkgs 2>/dev/null || true
-			log "Starting package upgrade!"
-			apt-get upgrade -y >/dev/null || warn "Package upgrade returned a non-zero exit code."
-		else
-			log "Starting package updates..."
-       		x-terminal-emulator -e "apt-get update && apt-get upgrade" & || warn "Package update and upgrade failed!"
-		fi
+		log "Proceeding with package updates..."
+		for held in $(apt-mark showhold); do
+			log "Package ${held} is held, meaning that it won't update."
+			log "Unholding ${held}"
+			apt-mark unhold ${held}||warn "Package ${held} failed to unhold!"
+			log "Unheld ${held}"
+		done
+		log "Starting updates!"
+		apt-get update >/dev/null || warn "Package update returned a non-zero exit code!"
+		log "Upgradable packages are in ${HOME_DIR}/upgraded_pkgs."
+		apt list --upgradable > "${HOME_DIR}"/upgraded_pkgs 2>/dev/null || true
+		log "Starting package upgrade!"
+		apt-get upgrade -y >/dev/null || warn "Package upgrade returned a non-zero exit code."
 		
     else
         echo "Update manually as required by the README."
@@ -780,7 +775,7 @@ zangband
 EOF
 
 	while IFS= read -r badpkg; do
-		if grep "${badpkg}" ${HOMEDIR}/installed_pkgs.txt; then
+		if grep "${badpkg}" ${HOME_DIR}/installed_pkgs.txt; then
 			if prompt_yes_no "${badpkg} has been found on the machine! Would you like to purge it?"; then
 				apt-get purge -y "${badpkg}"
 				apt-get autopurge

@@ -165,24 +165,19 @@ deb http://deb.debian.org/debian bookworm-updates main contrib non-free non-free
 deb http://security.debian.org/debian-security bookworm-security main contrib non-free non-free-firmware
 EOF
 		log "apt sources updated!"
-		if prompt_yes_no "Would you like to run the updates in the background?"; then
-			log "Proceeding with package updates..."
-			for held in $(apt-mark showhold); do
-				log "Package ${held} is held, meaning that it won't update."
-				log "Unholding ${held}"
-				apt-mark unhold ${held}||warn "Package ${held} failed to unhold!"
-				log "Unheld ${held}"
-			done
-			log "Starting updates!"
-			apt-get update >/dev/null || warn "Package update returned a non-zero exit code!"
-			log "Upgradable packages are in ${HOME_DIR}/upgraded_pkgs."
-			apt list --upgradable > "${HOME_DIR}"/upgraded_pkgs 2>/dev/null || true
-			log "Starting package upgrade!"
-			apt-get upgrade -y >/dev/null || warn "Package upgrade returned a non-zero exit code."
-		else
-			log "Starting package updates..."
-       		x-terminal-emulator -e "apt-get update && apt-get upgrade" & || warn "Package update and upgrade failed!"
-		fi
+		log "Proceeding with package updates..."
+		for held in $(apt-mark showhold); do
+			log "Package ${held} is held, meaning that it won't update."
+			log "Unholding ${held}"
+			apt-mark unhold ${held}||warn "Package ${held} failed to unhold!"
+			log "Unheld ${held}"
+		done
+		log "Starting updates!"
+		apt-get update >/dev/null || warn "Package update returned a non-zero exit code!"
+		log "Upgradable packages are in ${HOME_DIR}/upgraded_pkgs."
+		apt list --upgradable > "${HOME_DIR}"/upgraded_pkgs 2>/dev/null || true
+		log "Starting package upgrade!"
+		apt-get upgrade -y >/dev/null || warn "Package upgrade returned a non-zero exit code."
 		
     else
         echo "Update manually as required by the README."
@@ -752,7 +747,6 @@ EOF
 }
 
 prohibited_pkgs() {
-    local pkg="hollywood"
     apt list --installed | grep -v '\<lib' > "${HOME_DIR}/installed_pkgs.txt"
     log "Removing bad packages!"
     cat > "${HOME_DIR}"/badpkg.txt <<'EOF'
@@ -793,7 +787,7 @@ zangband
 EOF
 
 	while IFS= read -r badpkg; do
-		if grep "${badpkg}" ${HOMEDIR}/installed_pkgs.txt; then
+		if grep "${badpkg}" ${HOME_DIR}/installed_pkgs.txt; then
 			if prompt_yes_no "${badpkg} has been found on the machine! Would you like to purge it?"; then
 				apt-get purge -y "${badpkg}"
 				apt-get autopurge
@@ -801,10 +795,11 @@ EOF
 		fi
 	done < "${HOME_DIR}/badpkg.txt"
     log "If you want to remove other software, Synaptic is a good place to start!"
+    local pkg="hollywood"
     while true; do
         apt list --installed | grep -v '\<lib' > "${HOME_DIR}/installed_pkgs.txt"
         log "Installed packages are in ${HOME_DIR}/installed_pkgs.txt."
-		log "libs are not included in the list, though."
+	log "libs are not included in the list, though."
         log "If you can't find a package but you know it is installed, google it."
         read -r -p "If you need to uninstall something, type it in here. If you don't need to uninstall something, type none. " pkg </dev/tty
         [[ -z "${pkg}" ]] && continue
@@ -938,7 +933,7 @@ cleanup() {
     log "Cleaning up!"
 	log "Removing files needed or created by the script!"
 	log "Keeping the log, though!"
-    rm -f /tmp/ftpconfig.txt /tmp/mysqlconfig.txt /tmp/nginxconfig.txt
+    	rm -f /tmp/ftpconfig.txt /tmp/mysqlconfig.txt /tmp/nginxconfig.txt
 	cd ${HOME_DIR}
 	rm -f users.txt admins.txt machineusers.txt maybebadusers.txt maybebadadmins.txt machineadmins.txt unauthfiles.txt installed_pkgs.txt forensics.txt source.txt nmap.txt hiddenuser.txt upgraded_pkgs.txt
     log "Removing unneeded software and dependencies installed by the script!"
