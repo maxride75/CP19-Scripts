@@ -1,3 +1,8 @@
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host "This script must be run as Administrator. Please re-run with elevated privileges." -ForegroundColor Red
+    Exit 1
+}
+
 $name = Read-Host -Prompt "Please enter your name"
 
 # 1. Load your approved list and get the computer's actual admins
