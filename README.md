@@ -1,13 +1,9 @@
 # CP19-Scripts
 Scripts for CyberPatriot 19
 
-Scripts include Windows 11, Windows Server, and Linux Mint.
+Scripts include Windows 11, Windows Server, Linux Mint, and Debian
 
-The base of the Mint Script was written by me.
-The rest of the Mint Script, and all Windows Scripts written by Github Copilot.
+The base of the Mint/Debian Scripts were written by me.
+The rest of the Mint/Debian Scripts, and all Windows Scripts written by Github Copilot.
 
-The Mint Script is tested, and can get points, but is not fully tested.
-
-Windows Scripts are tested, with updates on the way.
-
-Debian script has arrived, with about the same content that Mint has.
+All scripts are syntax checked, but only the Linux scripts have been tested on a real image
