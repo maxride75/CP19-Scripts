@@ -1028,6 +1028,7 @@ show_menu() {
     echo "23) Cleanup                                     24) Final checks"
     echo "25) Reboot                                      26) Full Machine Harden"
     echo "27) Secret Easter Egg                           28) Exit"
+	echo "29) Unset name $name and exit"
 }
 
 MENU_EXIT=0
@@ -1070,6 +1071,7 @@ read_options() {
         26) action=kitchen_sink ;;
         27) action=easter_egg ;;
         28) exit_script; return 0 ;;
+		29) unset name; exit_script; return 0 ;;
         *)  echo "Invalid option."; return 0 ;;
     esac
 
