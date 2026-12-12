@@ -15,7 +15,6 @@ else
 fi
 
 doneprereqs=0
-
 log() {
     printf '%s %s\n' "$(date '+%D %T')" "$*" | tee -a "${LOG_FILE}" >&2
 }
@@ -199,10 +198,10 @@ install_packages() {
 configure_firewall() {
     if dpkg -s ufw >/dev/null 2>&1; then
         log "Enabling UFW firewall..."
-	ufw default deny incoming
-	ufw default allow outgoing
+		ufw default deny incoming
+		ufw default allow outgoing
         ufw --force enable >/dev/null || warn "UFW enable command returned non-zero; check status manually."
-	ufw logging on
+		ufw logging on
         log "Firewall has been enab6led!"
     else
         warn "Please install ufw before configuring the firewall!"
@@ -361,10 +360,10 @@ manage_local_users_and_groups() {
 		fi
 		if prompt_yes_no "Do they need to be added to a group?"; then
 			read -r -p "What is the name of the group they need to be added to?" group2 </dev/tty
-			usermod -aG "${group2}"
+			usermod -aG "${group2}" "${user2}"
 		fi
 		log "Changing their password!"
-		echo "${user2}:$(pwgen -sy 20 1)" > ${HOME_DIR}/newuserpwd.txt
+		echo "${user2}:$(pwgen -sy 20 1)" >> ${HOME_DIR}/newuserpwd.txt
 		cat ${HOME_DIR}/newuserpwd.txt | chpasswd
 		log "Password saved to ${HOME_DIR}/newuserpwd.txt!"
 	fi
@@ -403,7 +402,7 @@ userpwd() {
     while IFS= read -r user; do
         [[ -z "${user}" ]] && continue
         if [[ "${user}" != "${TARGET_USER}" ]]; then
-            echo "${user}:$(pwgen -sy 20 1)" > ${HOME_DIR}/userpwd.txt
+            echo "${user}:$(pwgen -sy 20 1)" >> ${HOME_DIR}/userpwd.txt
         fi
     done < "${HOME_DIR}/users.txt"
 	cat ${HOME_DIR}/userpwd.txt | chpasswd
@@ -566,7 +565,7 @@ reperm_files() {
 }
 
 easter_egg() {
-    x-terminal-emulator -e "fastftech --structure logo --logo android" &
+    x-terminal-emulator -e "fastfetch --structure logo --logo android" &
 }
 
 nmap_machine() {
@@ -589,7 +588,7 @@ nmap_machine() {
 
 configure_web_services() {
     local choice
-    choice=$(prompt_choice "Is the computer running a web or fileshare service that has been specified in the README? (nginX/Apache/Ftp/Mysql/Php/N): " "X A F M n|N|no|No|None|none|NONE P")
+    choice=$(prompt_choice "Is the computer running a web or fileshare service that has been specified in the README? (nginX/Apache/Ftp/Mysql/Php/N): " "X A F M N P")
 
     case "${choice}" in
         X)
@@ -662,7 +661,7 @@ EOF
             systemctl restart mysql || true
             systemctl restart mariadb || true
             ;;
-        n|N|no|No|None|none|NONE)
+        N)
             log "If a service is listed in the README but is not addressed here, research it manually."
             log "If the computer is running a service not specified in the README, use systemctl stop pkg"
             ;;
@@ -930,7 +929,7 @@ cleanup() {
 	log "Keeping the log, though!"
     rm -f /tmp/ftpconfig.txt /tmp/mysqlconfig.txt /tmp/nginxconfig.txt
 	cd ${HOME_DIR}
-	rm -f users.txt admins.txt machineusers.txt maybebadusers.txt maybebadadmins.txt machineadmins.txt unauthfiles.txt installed_pkgs.txt forensics.txt source.txt nmap.txt hiddenuser.txt upgraded_pkgs.txt
+	rm -f machineusers.txt maybebadusers.txt maybebadadmins.txt machineadmins.txt unauthfiles.txt installed_pkgs.txt forensics.txt source.txt nmap.txt hiddenuser.txt upgraded_pkgs.txt
     log "Removing unneeded software and dependencies installed by the script!"
     apt-get remove -y byobu nmap rkhunter pwgen >/dev/null || true
     apt-get autoremove -y >/dev/null || true
